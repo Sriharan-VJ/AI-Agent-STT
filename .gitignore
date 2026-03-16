@@ -1,0 +1,16 @@
+.env
+
+assets/
+
+models/
+
+.vscode/
+
+.history/
+
+__pycache__/
+app/assets/stt_audio_files/
+__pycache__/
+*.wav
+*.mp3
+.venv/

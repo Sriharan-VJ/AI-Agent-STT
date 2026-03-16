@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Whisper Large v3 Turbo - Streaming ASR</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            color: #eee;
+        }
+        .container {
+            background: rgba(255,255,255,0.05);
+            border-radius: 20px;
+            padding: 30px;
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        }
+        h1 {
+            margin: 0 0 10px;
+            text-align: center;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-size: 28px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #a0a0a0;
+            margin-bottom: 25px;
+            font-size: 14px;
+        }
+        h2 {
+            margin: 20px 0 10px;
+            color: #81d4fa;
+            font-size: 16px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            margin: 15px 0;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        label {
+            color: #b0bec5;
+            font-size: 13px;
+        }
+
+        input, select, button, textarea {
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+
+        select, input[type="number"], input[type="text"], textarea {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            color: #fff;
+            transition: all 0.2s;
+        }
+
+        select:focus, input:focus, textarea:focus {
+            outline: none;
+            border-color: #667eea;
+            background: rgba(255,255,255,0.12);
+        }
+
+        select {
+            appearance: none;
+            -webkit-appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23fff'%3E%3Cpath d='M6 9L1 4h10z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+            padding-right: 35px;
+            min-width: 140px;
+        }
+
+        select option {
+            background: #1a1a2e;
+            color: #fff;
+            padding: 10px;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 60px;
+            resize: vertical;
+            font-family: inherit;
+        }
+
+        button {
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+
+        .record-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 12px 24px;
+        }
+        .record-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(245, 87, 108, 0.4);
+        }
+        .record-btn.recording {
+            animation: pulse-recording 1.5s infinite;
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        .connect-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 24px;
+        }
+        .connect-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        .connect-btn.connected {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+
+        .stop-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 12px 20px;
+        }
+        .stop-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(245, 87, 108, 0.4);
+        }
+
+        .upload-btn {
+            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+            color: #1a1a2e;
+            padding: 12px 20px;
+        }
+        .upload-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(250, 112, 154, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+            box-shadow: none !important;
+        }
+
+        @keyframes pulse-recording {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(79, 172, 254, 0.7); }
+            50% { box-shadow: 0 0 0 15px rgba(79, 172, 254, 0); }
+        }
+
+        .status {
+            display: flex;
+            gap: 20px;
+            margin: 15px 0;
+            font-size: 13px;
+            flex-wrap: wrap;
+            padding: 12px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 10px;
+        }
+        .status-item { color: #b0bec5; }
+        .status-item strong { color: #4facfe; }
+
+        .visualizer {
+            background: rgba(0,0,0,0.4);
+            border-radius: 12px;
+            height: 100px;
+            margin: 15px 0;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        #visualizerCanvas { width: 100%; height: 100%; }
+
+        #result {
+            background: rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+            min-height: 100px;
+            font-size: 15px;
+            line-height: 1.8;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        #result .segment {
+            background: rgba(102, 126, 234, 0.15);
+            border-left: 3px solid #667eea;
+            padding: 12px 15px;
+            margin: 10px 0;
+            border-radius: 0 10px 10px 0;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        #result .segment .segment-number {
+            font-size: 11px;
+            color: #667eea;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+
+        #log {
+            background: #0d1117;
+            color: #7ee787;
+            padding: 15px;
+            border-radius: 10px;
+            font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
+            font-size: 11px;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-top: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .log-info { color: #58a6ff; }
+        .log-error { color: #ff7b72; }
+        .log-success { color: #7ee787; }
+        .log-warn { color: #d29922; }
+
+        .config-card {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 15px;
+            margin: 15px 0;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .toggle-switch {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .toggle-switch input[type="checkbox"] {
+            width: 40px;
+            height: 20px;
+            appearance: none;
+            background: rgba(255,255,255,0.2);
+            border-radius: 10px;
+            position: relative;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .toggle-switch input[type="checkbox"]::before {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            background: white;
+            border-radius: 50%;
+            top: 2px;
+            left: 2px;
+            transition: transform 0.3s;
+        }
+
+        .toggle-switch input[type="checkbox"]:checked {
+            background: #667eea;
+        }
+
+        .toggle-switch input[type="checkbox"]:checked::before {
+            transform: translateX(20px);
+        }
+
+        .placeholder {
+            color: #666;
+            font-style: italic;
+        }
+
+        /* Scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        .whisper-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            margin-bottom: 15px;
+        }
+
+        .language-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .language-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 8px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .language-item:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        .language-item.selected {
+            background: rgba(102, 126, 234, 0.3);
+            border: 1px solid #667eea;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="whisper-badge">🎙️ Whisper Large v3 Turbo</div>
+        <h1>Streaming Speech-to-Text</h1>
+        <p class="subtitle">Real-time transcription with OpenAI Whisper Large v3 Turbo</p>
+
+        <div class="status">
+            <span class="status-item">Model: <strong id="modelStatus">-</strong></span>
+            <span class="status-item">Status: <strong id="statusText">Disconnected</strong></span>
+        </div>
+
+        <h2>🔌 Connection</h2>
+        <div class="config-card">
+            <div class="controls">
+                <label>
+                    Server URL:
+                    <input type="text" id="serverUrl" value="ws://localhost:8000" style="width: 200px;">
+                </label>
+                <button id="connectBtn" class="connect-btn">🔌 Connect</button>
+            </div>
+        </div>
+
+        <h2>⚙️ Configuration</h2>
+        <div class="config-card">
+            <div class="controls">
+                <label>
+                    Language:
+                    <select id="languageSelect">
+                        <option value="auto" selected>🌍 Auto-detect</option>
+                        <optgroup label="Popular Languages">
+                            <option value="en">🇺🇸 English</option>
+                            <option value="zh">🇨🇳 Chinese (中文)</option>
+                            <option value="es">🇪🇸 Spanish (Español)</option>
+                            <option value="fr">🇫🇷 French (Français)</option>
+                            <option value="de">🇩🇪 German (Deutsch)</option>
+                            <option value="ja">🇯🇵 Japanese (日本語)</option>
+                            <option value="ko">🇰🇷 Korean (한국어)</option>
+                            <option value="hi">🇮🇳 Hindi (हिन्दी)</option>
+                            <option value="ar">🇸🇦 Arabic (العربية)</option>
+                        </optgroup>
+                        <optgroup label="More Languages">
+                            <option value="it">🇮🇹 Italian</option>
+                            <option value="pt">🇵🇹 Portuguese</option>
+                            <option value="ru">🇷🇺 Russian</option>
+                            <option value="nl">🇳🇱 Dutch</option>
+                            <option value="pl">🇵🇱 Polish</option>
+                            <option value="tr">🇹🇷 Turkish</option>
+                            <option value="vi">🇻🇳 Vietnamese</option>
+                            <option value="th">🇹🇭 Thai</option>
+                            <option value="id">🇮🇩 Indonesian</option>
+                            <option value="sv">🇸🇪 Swedish</option>
+                            <option value="ta">🇱🇰 Tamil</option>
+                            <option value="te">🇮🇳 Telugu</option>
+                            <option value="fi">🇫🇮 Finnish</option>
+                            <option value="uk">🇺🇦 Ukrainian</option>
+                            <option value="el">🇬🇷 Greek</option>
+                            <option value="he">🇮🇱 Hebrew</option>
+                            <option value="cs">🇨🇿 Czech</option>
+                            <option value="ro">🇷🇴 Romanian</option>
+                            <option value="hu">🇭🇺 Hungarian</option>
+                            <option value="da">🇩🇰 Danish</option>
+                            <option value="no">🇳🇴 Norwegian</option>
+                        </optgroup>
+                    </select>
+                </label>
+                <label>
+                    Temperature:
+                    <select id="temperature">
+                        <option value="0.0" selected>0.0 (Greedy - Fastest)</option>
+                        <option value="0.1">0.1 (Low variation)</option>
+                        <option value="0.2">0.2 (Balanced)</option>
+                        <option value="0.5">0.5 (More creative)</option>
+                        <option value="1.0">1.0 (Maximum)</option>
+                    </select>
+                </label>
+            </div>
+            <div class="controls">
+                <label>
+                    Buffer Duration:
+                    <select id="bufferDuration">
+                        <option value="500">500ms (Fast response)</option>
+                        <option value="1000">1000ms (Quick)</option>
+                        <option value="1500" selected>1500ms (Balanced)</option>
+                        <option value="2000">2000ms (Accurate)</option>
+                        <option value="3000">3000ms (Very accurate)</option>
+                    </select>
+                </label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="silenceFlush" checked>
+                    <span>Silence Flush</span>
+                </label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="vadEnabled">
+                    <span>VAD</span>
+                </label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="noiseFilterEnabled">
+                    <span>🔇 Noise Filter (DeepFilterNet)</span>
+                </label>
+                <label>
+                    VAD Threshold:
+                    <input type="number" id="vadThreshold" value="0.5" min="0" max="1" step="0.1" style="width: 60px;">
+                </label>
+            </div>
+            <label style="margin-top: 10px; display: block;">
+                Initial Prompt (Optional - helps with specific words/names):
+                <textarea id="initialPrompt" placeholder="e.g., The meeting is about AI and machine learning..."></textarea>
+            </label>
+        </div>
+
+        <h2>🎤 Audio Input</h2>
+        <div class="controls">
+            <button id="recordBtn" class="record-btn" disabled>🎤 Start Recording</button>
+            <button id="stopBtn" class="stop-btn" disabled>⏹️ Stop</button>
+            <button id="uploadBtn" class="upload-btn">📁 Upload Audio File</button>
+            <input type="file" id="audioFile" accept="audio/*" style="display: none;">
+        </div>
+
+        <div class="visualizer">
+            <canvas id="visualizerCanvas"></canvas>
+        </div>
+
+        <div class="status">
+            <span class="status-item">Duration: <strong id="duration">0.00s</strong></span>
+            <span class="status-item">Audio Sent: <strong id="audioSent">0 KB</strong></span>
+            <span class="status-item">Segments: <strong id="segmentCount">0</strong></span>
+            <span class="status-item">Language Detected: <strong id="languageDetected">-</strong></span>
+        </div>
+
+        <h2>📝 Transcription</h2>
+        <div id="result"><span class="placeholder">Connect, then record or upload audio. Transcription will appear here...</span></div>
+
+        <h2>📋 Log</h2>
+        <div id="log"></div>
+    </div>
+
+    <script>
+        // Configuration
+        let ws = null;
+        let isConnected = false;
+        let isRecording = false;
+        let audioContext = null;
+        let analyser = null;
+        let mediaStream = null;
+        let processor = null;
+        let animationId = null;
+        let recordingStartTime = null;
+        let updateInterval = null;
+        let totalBytesSent = 0;
+        let segmentCount = 0;
+
+        // DOM Elements
+        const serverUrlInput = document.getElementById('serverUrl');
+        const connectBtn = document.getElementById('connectBtn');
+        const recordBtn = document.getElementById('recordBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const audioFileInput = document.getElementById('audioFile');
+        const statusText = document.getElementById('statusText');
+        const modelStatus = document.getElementById('modelStatus');
+        const resultEl = document.getElementById('result');
+        const logEl = document.getElementById('log');
+        const durationEl = document.getElementById('duration');
+        const audioSentEl = document.getElementById('audioSent');
+        const segmentCountEl = document.getElementById('segmentCount');
+        const languageDetectedEl = document.getElementById('languageDetected');
+        const canvas = document.getElementById('visualizerCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Canvas setup
+        function setupCanvas() {
+            canvas.width = canvas.offsetWidth * 2;
+            canvas.height = canvas.offsetHeight * 2;
+            ctx.scale(2, 2);
+        }
+        setupCanvas();
+        window.addEventListener('resize', setupCanvas);
+
+        // Logging
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `log-${type}`;
+            const time = new Date().toLocaleTimeString();
+            div.textContent = `[${time}] ${msg}`;
+            logEl.appendChild(div);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        // Get HTTP URL from WebSocket URL
+        function getHttpUrl(wsUrl) {
+            return wsUrl.replace('ws://', 'http://').replace('wss://', 'https://');
+        }
+
+        // Note: The Python backend doesn't expose health/config endpoints
+        // The connection status will be shown when WebSocket connects
+        async function checkServer() {
+            // Just verify the server URL is reachable by attempting a WebSocket connection
+            return true;
+        }
+
+        // Connect to WebSocket
+        function connect() {
+            const wsUrl = serverUrlInput.value;
+            const language = document.getElementById('languageSelect').value;
+            const temperature = parseFloat(document.getElementById('temperature').value);
+            const bufferDuration = document.getElementById('bufferDuration').value;
+            const silenceFlush = document.getElementById('silenceFlush').checked;
+            const vadEnabled = document.getElementById('vadEnabled').checked;
+            const vadThreshold = parseFloat(document.getElementById('vadThreshold').value);
+            const noiseFilterEnabled = document.getElementById('noiseFilterEnabled').checked;
+            const initialPrompt = document.getElementById('initialPrompt').value;
+
+            let url = `${wsUrl}/stream/asr`;
+            const params = new URLSearchParams();
+            if (language && language !== 'auto') {
+                params.append('language', language);
+            }
+            if (temperature !== 0.0) {
+                params.append('temperature', temperature.toString());
+            }
+            if (bufferDuration) {
+                params.append('buffer_duration_ms', bufferDuration);
+            }
+            params.append('silence_flush', silenceFlush.toString());
+            if (vadEnabled) {
+                params.append('vad_enabled', 'true');
+                params.append('vad_threshold', vadThreshold.toString());
+            }
+            if (noiseFilterEnabled) {
+                params.append('noise_filter', 'true');
+            }
+            if (initialPrompt) {
+                params.append('initial_prompt', initialPrompt);
+            }
+
+            if (params.toString()) {
+                url += `?${params.toString()}`;
+            }
+
+            log(`Connecting to ${url.split('?')[0]}/stream/asr...`, 'info');
+
+            ws = new WebSocket(url);
+
+            ws.onopen = () => {
+                isConnected = true;
+                statusText.textContent = 'Connected';
+                statusText.style.color = '#7ee787';
+                connectBtn.textContent = '🔌 Disconnect';
+                connectBtn.classList.add('connected');
+                recordBtn.disabled = false;
+                stopBtn.disabled = false;
+                log('WebSocket connected successfully!', 'success');
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                log(`← ${data.type}`, 'info');
+
+                switch (data.type) {
+                    case 'ready':
+                        modelStatus.textContent = data.model || 'Whisper Large v3 Turbo';
+                        modelStatus.style.color = '#7ee787';
+                        const noiseStatus = data.noise_filter_enabled ? '🔇 Noise Filter ON' : '';
+                        log(`Server ready. Sample rate: ${data.sample_rate}Hz ${noiseStatus}`, 'success');
+                        resultEl.innerHTML = '<span class="placeholder">🎤 Start recording or upload an audio file...</span>';
+                        break;
+
+                    case 'segment_complete':
+                        segmentCount++;
+                        segmentCountEl.textContent = segmentCount;
+                        addSegment(data.text, data.final, segmentCount);
+                        break;
+
+                    case 'complete':
+                        log('Transcription complete!', 'success');
+                        statusText.textContent = 'Complete';
+                        break;
+
+                    case 'status':
+                        log(data.message, 'info');
+                        break;
+
+                    case 'error':
+                        log(`Error: ${data.message}`, 'error');
+                        break;
+                }
+            };
+
+            ws.onerror = (err) => {
+                log('WebSocket error occurred', 'error');
+                console.error('WebSocket error:', err);
+            };
+
+            ws.onclose = () => {
+                isConnected = false;
+                statusText.textContent = 'Disconnected';
+                statusText.style.color = '#ff7b72';
+                connectBtn.textContent = '🔌 Connect';
+                connectBtn.classList.remove('connected');
+                recordBtn.disabled = true;
+                stopBtn.disabled = true;
+                log('WebSocket connection closed', 'warn');
+            };
+        }
+
+        // Disconnect
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+
+        // Add transcription segment to result
+        function addSegment(text, isFinal, segmentNum) {
+            if (!text || text.trim() === '') return;
+
+            const segmentDiv = document.createElement('div');
+            segmentDiv.className = 'segment';
+            segmentDiv.innerHTML = `
+                <div class="segment-number">Segment ${segmentNum} ${isFinal ? '(Final)' : ''}</div>
+                ${escapeHtml(text)}
+            `;
+
+            // Add at the top (newest first)
+            resultEl.insertBefore(segmentDiv, resultEl.firstChild);
+
+            // Remove placeholder if exists
+            const placeholder = resultEl.querySelector('.placeholder');
+            if (placeholder) {
+                placeholder.remove();
+            }
+
+            log(`Transcribed: "${text}"`, 'success');
+        }
+
+        // Escape HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Connect button click
+        connectBtn.onclick = async () => {
+            if (isConnected) {
+                disconnect();
+            } else {
+                const ready = await checkServer();
+                if (ready) {
+                    connect();
+                }
+            }
+        };
+
+        // Visualizer
+        function drawVisualizer() {
+            if (!analyser) return;
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+
+            const width = canvas.offsetWidth;
+            const height = canvas.offsetHeight;
+
+            ctx.fillStyle = 'rgba(15, 12, 41, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+
+            const barWidth = (width / bufferLength) * 2.5;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                const barHeight = (dataArray[i] / 255) * height * 0.9;
+                const hue = (i / bufferLength) * 60 + 240; // Blue to purple
+                ctx.fillStyle = `hsl(${hue}, 80%, 60%)`;
+                ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+                x += barWidth + 1;
+            }
+
+            animationId = requestAnimationFrame(drawVisualizer);
+        }
+
+        // Start recording
+        async function startRecording() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioContext = new AudioContext({ sampleRate: 16000 });
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                source.connect(analyser);
+
+                // Create script processor for audio capture
+                const bufferSize = 4096;
+                processor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                const targetSampleRate = 16000;
+
+                processor.onaudioprocess = (e) => {
+                    if (!isRecording || !isConnected) return;
+
+                    const inputData = e.inputBuffer.getChannelData(0);
+
+                    // Convert to PCM16
+                    const pcm16 = new Int16Array(inputData.length);
+                    for (let i = 0; i < inputData.length; i++) {
+                        const s = Math.max(-1, Math.min(1, inputData[i]));
+                        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                    }
+
+                    ws.send(pcm16.buffer);
+                    totalBytesSent += pcm16.buffer.byteLength;
+                    audioSentEl.textContent = (totalBytesSent / 1024).toFixed(1) + ' KB';
+                };
+
+                isRecording = true;
+                recordingStartTime = Date.now();
+                recordBtn.classList.add('recording');
+                recordBtn.textContent = '🎤 Recording...';
+
+                // Update duration
+                updateInterval = setInterval(() => {
+                    const duration = (Date.now() - recordingStartTime) / 1000;
+                    durationEl.textContent = duration.toFixed(2) + 's';
+                }, 100);
+
+                drawVisualizer();
+                log('Recording started', 'success');
+
+            } catch (err) {
+                log(`Microphone error: ${err.message}`, 'error');
+            }
+        }
+
+        // Stop recording
+        function stopRecording() {
+            isRecording = false;
+
+            if (updateInterval) {
+                clearInterval(updateInterval);
+                updateInterval = null;
+            }
+
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+            }
+
+            if (processor) {
+                processor.disconnect();
+                processor = null;
+            }
+
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+
+            recordBtn.classList.remove('recording');
+            recordBtn.textContent = '🎤 Start Recording';
+
+            // Clear visualizer
+            const width = canvas.offsetWidth;
+            const height = canvas.offsetHeight;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, width, height);
+
+            // Send done signal
+            if (ws && isConnected) {
+                ws.send(JSON.stringify({ type: 'done' }));
+                log('Sent "done" signal to server', 'info');
+            }
+
+            log('Recording stopped', 'info');
+        }
+
+        // Record button
+        recordBtn.onclick = () => {
+            if (!isRecording) {
+                startRecording();
+            }
+        };
+
+        // Stop button
+        stopBtn.onclick = () => {
+            stopRecording();
+        };
+
+        // Upload button
+        uploadBtn.onclick = () => audioFileInput.click();
+
+        // File upload handler
+        audioFileInput.onchange = () => {
+            const file = audioFileInput.files[0];
+            if (!file) return;
+
+            if (!isConnected) {
+                log('Please connect first', 'warn');
+                return;
+            }
+
+            log(`Loading file: ${file.name}`, 'info');
+
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const arrayBuffer = e.target.result;
+                    const tempAudioContext = new AudioContext();
+                    const audioBuffer = await tempAudioContext.decodeAudioData(arrayBuffer);
+
+                    // Convert to mono and 16kHz
+                    const offlineContext = new OfflineAudioContext(1, audioBuffer.length * 16000 / audioBuffer.sampleRate, 16000);
+                    const source = offlineContext.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.connect(offlineContext.destination);
+                    source.start();
+                    const renderedBuffer = await offlineContext.startRendering();
+
+                    // Convert to PCM16
+                    const channelData = renderedBuffer.getChannelData(0);
+                    const pcm16 = new Int16Array(channelData.length);
+                    for (let i = 0; i < channelData.length; i++) {
+                        const s = Math.max(-1, Math.min(1, channelData[i]));
+                        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                    }
+
+                    // Send in chunks (real-time simulation)
+                    const samplesPerChunk = 16000 * 0.1; // 100ms chunks
+                    let offset = 0;
+                    totalBytesSent = 0;
+                    segmentCount = 0;
+                    segmentCountEl.textContent = '0';
+
+                    durationEl.textContent = audioBuffer.duration.toFixed(2) + 's';
+                    resultEl.innerHTML = '<span class="placeholder">📤 Streaming file...</span>';
+
+                    function sendChunk() {
+                        if (offset >= pcm16.length) {
+                            ws.send(JSON.stringify({ type: 'done' }));
+                            log('File upload complete', 'success');
+                            return;
+                        }
+
+                        const chunk = pcm16.subarray(offset, Math.min(offset + samplesPerChunk, pcm16.length));
+                        ws.send(chunk.buffer);
+                        totalBytesSent += chunk.buffer.byteLength;
+                        audioSentEl.textContent = (totalBytesSent / 1024).toFixed(1) + ' KB';
+                        offset += samplesPerChunk;
+
+                        setTimeout(sendChunk, 100);
+                    }
+
+                    sendChunk();
+
+                } catch (err) {
+                    log(`Error processing file: ${err.message}`, 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        };
+
+        // Initial message
+        log('Whisper ASR Test Client ready. Configure settings and click Connect.', 'info');
+    </script>
+</body>
+</html>

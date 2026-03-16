@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Assistant - ASR → Gemini → TTS</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            color: #eee;
+        }
+        .container {
+            background: rgba(255,255,255,0.05);
+            border-radius: 20px;
+            padding: 30px;
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        }
+        h1 {
+            margin: 0 0 10px;
+            text-align: center;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 50%, #f093fb 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            font-size: 28px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #a0a0a0;
+            margin-bottom: 25px;
+            font-size: 14px;
+        }
+        .status-bar {
+            display: flex;
+            gap: 15px;
+            margin: 15px 0;
+            font-size: 13px;
+            flex-wrap: wrap;
+            padding: 12px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 10px;
+        }
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            color: #b0bec5;
+        }
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #555;
+            transition: background 0.3s;
+        }
+        .status-indicator.connected { background: #7ee787; }
+        .status-indicator.recording { background: #4facfe; animation: pulse 1s infinite; }
+        .status-indicator.processing { background: #f093fb; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            margin: 15px 0;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        label {
+            color: #b0bec5;
+            font-size: 13px;
+        }
+
+        input, select, button, textarea {
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+
+        select, input[type="text"], input[type="number"], textarea {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            color: #fff;
+            transition: all 0.2s;
+        }
+
+        select:focus, input:focus, textarea:focus {
+            outline: none;
+            border-color: #667eea;
+            background: rgba(255,255,255,0.12);
+        }
+
+        button {
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+
+        .connect-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 24px;
+        }
+        .connect-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        .connect-btn.connected {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+
+        .mic-btn {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 15px 30px;
+            font-size: 16px;
+        }
+        .mic-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(245, 87, 108, 0.4);
+        }
+        .mic-btn.recording {
+            animation: pulse-recording 1.5s infinite;
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        @keyframes pulse-recording {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(79, 172, 254, 0.7); }
+            50% { box-shadow: 0 0 0 15px rgba(79, 172, 254, 0); }
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+            box-shadow: none !important;
+        }
+
+        .visualizer {
+            background: rgba(0,0,0,0.4);
+            border-radius: 12px;
+            height: 100px;
+            margin: 15px 0;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        #visualizerCanvas { width: 100%; height: 100%; }
+
+        .conversation {
+            background: rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 20px;
+            min-height: 200px;
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .message {
+            margin: 15px 0;
+            padding: 15px;
+            border-radius: 12px;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .message.user {
+            background: rgba(102, 126, 234, 0.2);
+            border-left: 3px solid #667eea;
+        }
+
+        .message.assistant {
+            background: rgba(240, 147, 251, 0.2);
+            border-left: 3px solid #f093fb;
+        }
+
+        .message .role {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+            opacity: 0.7;
+        }
+
+        .message.user .role { color: #667eea; }
+        .message.assistant .role { color: #f093fb; }
+
+        .message .text {
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        #log {
+            background: #0d1117;
+            color: #7ee787;
+            padding: 15px;
+            border-radius: 10px;
+            font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
+            font-size: 11px;
+            max-height: 150px;
+            overflow-y: auto;
+            margin-top: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .log-info { color: #58a6ff; }
+        .log-error { color: #ff7b72; }
+        .log-success { color: #7ee787; }
+        .log-warn { color: #d29922; }
+
+        .config-card {
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 15px;
+            margin: 15px 0;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .url-input-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .url-input-group label {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .url-input-group input {
+            flex: 2;
+            min-width: 300px;
+        }
+
+        .flow-diagram {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 15px;
+            background: rgba(0,0,0,0.2);
+            border-radius: 10px;
+            margin: 15px 0;
+            font-size: 12px;
+            flex-wrap: wrap;
+        }
+
+        .flow-step {
+            background: rgba(255,255,255,0.1);
+            padding: 8px 15px;
+            border-radius: 8px;
+            white-space: nowrap;
+        }
+
+        .flow-arrow {
+            color: #667eea;
+            font-size: 16px;
+        }
+
+        .placeholder {
+            color: #666;
+            font-style: italic;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Voice Assistant</h1>
+        <p class="subtitle">Whisper ASR → Gemini AI → Kokoro TTS</p>
+
+        <!-- Flow Diagram -->
+        <div class="flow-diagram">
+            <span class="flow-step">🎤 Audio</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Whisper ASR</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Gemini AI</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">Kokoro TTS</span>
+            <span class="flow-arrow">→</span>
+            <span class="flow-step">🔊 Audio Out</span>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <div class="status-item">
+                <div id="asrStatus" class="status-indicator"></div>
+                <span>ASR: <strong id="asrStatusText">Disconnected</strong></span>
+            </div>
+            <div class="status-item">
+                <div id="geminiStatus" class="status-indicator"></div>
+                <span>Gemini: <strong id="geminiStatusText">Disconnected</strong></span>
+            </div>
+            <div class="status-item">
+                <div id="ttsStatus" class="status-indicator"></div>
+                <span>TTS: <strong id="ttsStatusText">Disconnected</strong></span>
+            </div>
+        </div>
+
+        <!-- Configuration -->
+        <div class="config-card">
+            <h3 style="margin: 0 0 15px; color: #81d4fa;">Server Configuration</h3>
+            <div class="url-input-group">
+                <label>
+                    <span style="display: block; font-size: 12px; color: #aaa;">Whisper ASR Server</span>
+                    <input type="text" id="asrUrl" value="ws://localhost:8000">
+                </label>
+                <label>
+                    <span style="display: block; font-size: 12px; color: #aaa;">Gemini Server</span>
+                    <input type="text" id="geminiUrl" value="ws://localhost:8002">
+                </label>
+                <label>
+                    <span style="display: block; font-size: 12px; color: #aaa;">Kokoro TTS Server</span>
+                    <input type="text" id="ttsUrl" value="ws://localhost:8001">
+                </label>
+            </div>
+            <div class="controls" style="margin-top: 15px;">
+                <button id="connectBtn" class="connect-btn">🔌 Connect All</button>
+                <label>
+                    Language:
+                    <select id="languageSelect">
+                        <option value="en" selected>🇺🇸 English</option>
+                        <option value="auto">🌍 Auto-detect</option>
+                        <option value="es">🇪🇸 Spanish</option>
+                        <option value="fr">🇫🇷 French</option>
+                        <option value="de">🇩🇪 German</option>
+                        <option value="ja">🇯🇵 Japanese</option>
+                        <option value="ko">🇰🇷 Korean</option>
+                        <option value="hi">🇮🇳 Hindi</option>
+                    </select>
+                </label>
+            </div>
+            <div class="controls">
+                <label title="Voice Activity Detection threshold (0.0=sensitive, 1.0=strict)">
+                    <span style="display: block; font-size: 12px; color: #aaa;">VAD Threshold (0-1)</span>
+                    <input type="number" id="vadThreshold" value="0.5" min="0" max="1" step="0.01" style="width: 80px;">
+                </label>
+                <label title="Minimum audio level to transcribe (higher = less hallucinations from noise)">
+                    <span style="display: block; font-size: 12px; color: #aaa;">Min RMS Threshold</span>
+                    <input type="number" id="minRmsThreshold" value="0.07" min="0" max="0.5" step="0.01" style="width: 80px;">
+                </label>
+                <label title="Silence detection for VAD (higher = stricter silence detection)">
+                    <span style="display: block; font-size: 12px; color: #aaa;">Silence Threshold</span>
+                    <input type="number" id="silenceThreshold" value="0.08" min="0" max="0.5" step="0.01" style="width: 80px;">
+                </label>
+                <label title="Buffer duration for audio chunks (milliseconds)">
+                    <span style="display: block; font-size: 12px; color: #aaa;">Buffer Duration (ms)</span>
+                    <select id="bufferDuration">
+                        <option value="500">500ms</option>
+                        <option value="1000">1000ms</option>
+                        <option value="1500" selected>1500ms</option>
+                        <option value="2000">2000ms</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+            <button id="micBtn" class="mic-btn" disabled>🎤 Start Speaking</button>
+        </div>
+
+        <!-- Visualizer -->
+        <div class="visualizer">
+            <canvas id="visualizerCanvas"></canvas>
+        </div>
+
+        <!-- Conversation -->
+        <div class="conversation" id="conversation">
+            <div class="placeholder">Connect to servers and start speaking...</div>
+        </div>
+
+        <!-- Log -->
+        <div id="log"></div>
+    </div>
+
+    <script>
+        // ============= Configuration =============
+        let asrWs = null;
+        let geminiWs = null;
+        let ttsWs = null;
+
+        let isAsrConnected = false;
+        let isGeminiConnected = false;
+        let isTtsConnected = false;
+        let isRecording = false;
+        let isProcessing = false;
+
+        // Audio recording
+        let audioContext = null;
+        let analyser = null;
+        let mediaStream = null;
+        let processor = null;
+        let animationId = null;
+
+        // DOM Elements
+        const asrStatus = document.getElementById('asrStatus');
+        const asrStatusText = document.getElementById('asrStatusText');
+        const geminiStatus = document.getElementById('geminiStatus');
+        const geminiStatusText = document.getElementById('geminiStatusText');
+        const ttsStatus = document.getElementById('ttsStatus');
+        const ttsStatusText = document.getElementById('ttsStatusText');
+        const connectBtn = document.getElementById('connectBtn');
+        const micBtn = document.getElementById('micBtn');
+        const conversation = document.getElementById('conversation');
+        const logEl = document.getElementById('log');
+        const canvas = document.getElementById('visualizerCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Canvas setup
+        function setupCanvas() {
+            canvas.width = canvas.offsetWidth * 2;
+            canvas.height = canvas.offsetHeight * 2;
+            ctx.scale(2, 2);
+        }
+        setupCanvas();
+        window.addEventListener('resize', setupCanvas);
+
+        // Logging
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = `log-${type}`;
+            const time = new Date().toLocaleTimeString();
+            div.textContent = `[${time}] ${msg}`;
+            logEl.appendChild(div);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        // Update status UI
+        function updateStatus() {
+            // ASR
+            asrStatus.className = 'status-indicator' + (isAsrConnected ? ' connected' : '');
+            asrStatusText.textContent = isAsrConnected ? 'Connected' : 'Disconnected';
+            asrStatusText.style.color = isAsrConnected ? '#7ee787' : '#ff7b72';
+
+            // Gemini
+            geminiStatus.className = 'status-indicator' + (isGeminiConnected ? ' connected' : '');
+            geminiStatusText.textContent = isGeminiConnected ? 'Connected' : 'Disconnected';
+            geminiStatusText.style.color = isGeminiConnected ? '#7ee787' : '#ff7b72';
+
+            // TTS
+            ttsStatus.className = 'status-indicator' + (isTtsConnected ? ' connected' : '');
+            ttsStatusText.textContent = isTtsConnected ? 'Connected' : 'Disconnected';
+            ttsStatusText.style.color = isTtsConnected ? '#7ee787' : '#ff7b72';
+
+            // Mic button
+            micBtn.disabled = !(isAsrConnected && isGeminiConnected && isTtsConnected);
+            connectBtn.textContent = (isAsrConnected && isGeminiConnected && isTtsConnected)
+                ? '🔌 Disconnect All'
+                : '🔌 Connect All';
+            connectBtn.classList.toggle('connected', isAsrConnected && isGeminiConnected && isTtsConnected);
+        }
+
+        // ============= WebSocket Connections =============
+
+        function connectAll() {
+            if (isAsrConnected && isGeminiConnected && isTtsConnected) {
+                disconnectAll();
+                return;
+            }
+
+            const asrUrl = document.getElementById('asrUrl').value;
+            const geminiUrl = document.getElementById('geminiUrl').value;
+            const ttsUrl = document.getElementById('ttsUrl').value;
+            const language = document.getElementById('languageSelect').value;
+
+            // Threshold parameters
+            const vadThreshold = parseFloat(document.getElementById('vadThreshold').value);
+            const minRmsThreshold = parseFloat(document.getElementById('minRmsThreshold').value);
+            const silenceThreshold = parseFloat(document.getElementById('silenceThreshold').value);
+            const bufferDuration = document.getElementById('bufferDuration').value;
+
+            // Connect ASR with threshold parameters
+            let asrWsUrl = `${asrUrl}/stream/asr?language=${language}&temperature=0.0`;
+            asrWsUrl += `&vad_enabled=true&vad_threshold=${vadThreshold}`;
+            asrWsUrl += `&min_rms_threshold=${minRmsThreshold}`;
+            asrWsUrl += `&silence_threshold=${silenceThreshold}`;
+            asrWsUrl += `&buffer_duration_ms=${bufferDuration}`;
+            asrWsUrl += `&silence_flush=true&noise_filter=true`;
+
+            log(`Connecting ASR to ${asrWsUrl.split('?')[0]}/stream/asr...`, 'info');
+            asrWs = new WebSocket(asrWsUrl);
+            setupAsrWebSocket(asrWs);
+
+            // Connect Gemini
+            log(`Connecting Gemini to ${geminiUrl}/ws...`, 'info');
+            geminiWs = new WebSocket(`${geminiUrl}/ws`);
+            setupGeminiWebSocket(geminiWs);
+
+            // Connect TTS
+            log(`Connecting TTS to ${ttsUrl}/stream/tts...`, 'info');
+            ttsWs = new WebSocket(`${ttsUrl}/stream/tts`);
+            setupTtsWebSocket(ttsWs);
+        }
+
+        function disconnectAll() {
+            if (asrWs) asrWs.close();
+            if (geminiWs) geminiWs.close();
+            if (ttsWs) ttsWs.close();
+            stopRecording();
+        }
+
+        function setupAsrWebSocket(ws) {
+            ws.onopen = () => {
+                isAsrConnected = true;
+                log('ASR WebSocket connected', 'success');
+                updateStatus();
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+
+                switch (data.type) {
+                    case 'ready':
+                        log(`ASR ready: ${data.model}`, 'success');
+                        break;
+
+                    case 'segment_complete':
+                    case 'complete':
+                        const text = data.text || '';
+                        if (text && text.trim()) {
+                            handleTranscribedText(text);
+                        }
+                        break;
+
+                    case 'error':
+                        log(`ASR error: ${data.message}`, 'error');
+                        break;
+                }
+            };
+
+            ws.onerror = (err) => {
+                log('ASR WebSocket error', 'error');
+            };
+
+            ws.onclose = () => {
+                isAsrConnected = false;
+                log('ASR WebSocket disconnected', 'warn');
+                updateStatus();
+            };
+        }
+
+        function setupGeminiWebSocket(ws) {
+            ws.onopen = () => {
+                isGeminiConnected = true;
+                log('Gemini WebSocket connected', 'success');
+                updateStatus();
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+
+                switch (data.type) {
+                    case 'ready':
+                        log(`Gemini ready: ${data.model}`, 'success');
+                        break;
+
+                    case 'status':
+                        log(`Gemini: ${data.message}`, 'info');
+                        break;
+
+                    case 'response':
+                        const responseText = data.text || '';
+                        if (responseText) {
+                            handleGeminiResponse(responseText);
+                        }
+                        break;
+
+                    case 'error':
+                        log(`Gemini error: ${data.message}`, 'error');
+                        isProcessing = false;
+                        updateStatus();
+                        break;
+
+                    case 'pong':
+                        // Heartbeat response
+                        break;
+                }
+            };
+
+            ws.onerror = (err) => {
+                log('Gemini WebSocket error', 'error');
+            };
+
+            ws.onclose = () => {
+                isGeminiConnected = false;
+                log('Gemini WebSocket disconnected', 'warn');
+                updateStatus();
+            };
+        }
+
+        function setupTtsWebSocket(ws) {
+            ws.onopen = () => {
+                isTtsConnected = true;
+                log('TTS WebSocket connected', 'success');
+                updateStatus();
+            };
+
+            ws.onmessage = async (event) => {
+                const data = event.data;
+
+                if (data instanceof ArrayBuffer) {
+                    // Audio data - play it
+                    await playAudio(data);
+                } else {
+                    const msg = JSON.parse(data);
+                    switch (msg.type) {
+                        case 'ready':
+                            log(`TTS ready`, 'success');
+                            break;
+
+                        case 'complete':
+                            log('TTS playback complete', 'success');
+                            isProcessing = false;
+                            updateStatus();
+                            break;
+
+                        case 'error':
+                            log(`TTS error: ${msg.message}`, 'error');
+                            isProcessing = false;
+                            updateStatus();
+                            break;
+                    }
+                }
+            };
+
+            ws.onerror = (err) => {
+                log('TTS WebSocket error', 'error');
+            };
+
+            ws.onclose = () => {
+                isTtsConnected = false;
+                log('TTS WebSocket disconnected', 'warn');
+                updateStatus();
+            };
+        }
+
+        // ============= Message Flow =============
+
+        let pendingTranscription = null;
+
+        function handleTranscribedText(text) {
+            log(`Transcribed: "${text}"`, 'success');
+            addMessage('user', text);
+
+            // Send to Gemini for response
+            if (geminiWs && isGeminiConnected) {
+                geminiWs.send(JSON.stringify({
+                    type: 'query',
+                    text: text
+                }));
+                log('Sent to Gemini...', 'info');
+            }
+        }
+
+        function handleGeminiResponse(text) {
+            log(`Gemini response: "${text}"`, 'success');
+            addMessage('assistant', text);
+
+            // Send to TTS for audio generation
+            if (ttsWs && isTtsConnected) {
+                // Send text chunk
+                ttsWs.send(JSON.stringify({
+                    type: 'text',
+                    content: text
+                }));
+
+                // Send done signal
+                setTimeout(() => {
+                    ttsWs.send(JSON.stringify({ type: 'done' }));
+                }, 100);
+
+                log('Sent to TTS...', 'info');
+            }
+        }
+
+        function addMessage(role, text) {
+            // Remove placeholder
+            const placeholder = conversation.querySelector('.placeholder');
+            if (placeholder) placeholder.remove();
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${role}`;
+            msgDiv.innerHTML = `
+                <div class="role">${role}</div>
+                <div class="text">${escapeHtml(text)}</div>
+            `;
+            conversation.appendChild(msgDiv);
+            conversation.scrollTop = conversation.scrollHeight;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ============= Audio Playback =============
+
+        let audioQueue = [];
+        let isPlaying = false;
+
+        async function playAudio(arrayBuffer) {
+            audioQueue.push(arrayBuffer);
+            if (!isPlaying) {
+                playNextAudio();
+            }
+        }
+
+        async function playNextAudio() {
+            if (audioQueue.length === 0) {
+                isPlaying = false;
+                return;
+            }
+
+            isPlaying = true;
+            const arrayBuffer = audioQueue.shift();
+
+            try {
+                // Convert PCM16 to Float32
+                const pcm16 = new Int16Array(arrayBuffer);
+                const float32 = new Float32Array(pcm16.length);
+                for (let i = 0; i < pcm16.length; i++) {
+                    float32[i] = pcm16[i] / 32768.0;
+                }
+
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+                const audioBuffer = audioContext.createBuffer(1, float32.length, 24000);
+                audioBuffer.getChannelData(0).set(float32);
+
+                const source = audioContext.createBufferSource();
+                source.buffer = audioBuffer;
+                source.connect(audioContext.destination);
+                source.onended = () => {
+                    audioContext.close();
+                    playNextAudio();
+                };
+                source.start();
+
+            } catch (err) {
+                log(`Audio playback error: ${err.message}`, 'error');
+                playNextAudio();
+            }
+        }
+
+        // ============= Audio Recording =============
+
+        async function startRecording() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioContext = new AudioContext({ sampleRate: 16000 });
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                source.connect(analyser);
+
+                const bufferSize = 4096;
+                processor = audioContext.createScriptProcessor(bufferSize, 1, 1);
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                processor.onaudioprocess = (e) => {
+                    if (!isRecording || !isAsrConnected) return;
+
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    const pcm16 = new Int16Array(inputData.length);
+                    for (let i = 0; i < inputData.length; i++) {
+                        const s = Math.max(-1, Math.min(1, inputData[i]));
+                        pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                    }
+
+                    if (asrWs && asrWs.readyState === WebSocket.OPEN) {
+                        asrWs.send(pcm16.buffer);
+                    }
+                };
+
+                isRecording = true;
+                micBtn.classList.add('recording');
+                micBtn.textContent = '🎤 Listening...';
+                drawVisualizer();
+                log('Recording started', 'success');
+
+            } catch (err) {
+                log(`Microphone error: ${err.message}`, 'error');
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+            }
+
+            if (processor) {
+                processor.disconnect();
+                processor = null;
+            }
+
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+
+            micBtn.classList.remove('recording');
+            micBtn.textContent = '🎤 Start Speaking';
+
+            // Send done signal to ASR
+            if (asrWs && isAsrConnected && asrWs.readyState === WebSocket.OPEN) {
+                asrWs.send(JSON.stringify({ type: 'done' }));
+                log('Sent done signal to ASR', 'info');
+            }
+
+            // Clear visualizer
+            const width = canvas.offsetWidth;
+            const height = canvas.offsetHeight;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        // Visualizer
+        function drawVisualizer() {
+            if (!analyser) return;
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+
+            const width = canvas.offsetWidth;
+            const height = canvas.offsetHeight;
+
+            ctx.fillStyle = 'rgba(15, 12, 41, 0.3)';
+            ctx.fillRect(0, 0, width, height);
+
+            const barWidth = (width / bufferLength) * 2.5;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                const barHeight = (dataArray[i] / 255) * height * 0.9;
+                const hue = (i / bufferLength) * 60 + 240;
+                ctx.fillStyle = `hsl(${hue}, 80%, 60%)`;
+                ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+                x += barWidth + 1;
+            }
+
+            animationId = requestAnimationFrame(drawVisualizer);
+        }
+
+        // ============= Event Handlers =============
+
+        connectBtn.onclick = () => {
+            connectAll();
+        };
+
+        micBtn.onclick = () => {
+            if (!isRecording) {
+                startRecording();
+            } else {
+                stopRecording();
+            }
+        };
+
+        // Initial message
+        log('Voice Assistant ready. Configure servers and click Connect All.', 'info');
+        updateStatus();
+    </script>
+</body>
+</html>
